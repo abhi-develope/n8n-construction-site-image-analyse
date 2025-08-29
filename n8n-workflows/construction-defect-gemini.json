@@ -1,0 +1,103 @@
+{
+  "name": "Construction Defect: Webhook → Gemini → GraphQL",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "construction-defect",
+        "options": {
+          "binaryData": true,
+          "responseData": {
+            "response": "json"
+          }
+        }
+      },
+      "id": "Webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "image"
+      },
+      "id": "BinaryToText",
+      "name": "Binary to Base64",
+      "type": "n8n-nodes-base.binaryToText",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const body = $item(0, 'Webhook').$json.body || {};\nconst binary = $binary.image || {};\nreturn [{ json: {\n  email: body.email,\n  base64: $json.data,\n  imageMimeType: binary.mimeType || 'image/jpeg'\n}}];"
+      },
+      "id": "PrepareGeminiInput",
+      "name": "Prepare Gemini Input",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key={{$env.GOOGLE_GEMINI_API_KEY}}",
+        "jsonParameters": true,
+        "options": {
+          "bodyContentType": "json"
+        },
+        "sendHeaders": true,
+        "headerParametersJson": "{\n  \"Content-Type\": \"application/json\"\n}",
+        "sendBody": true,
+        "bodyParametersJson": "{\n  \"contents\": [\n    {\n      \"parts\": [\n        { \"text\": \"You are a construction inspector. Describe the visible defect(s), likely cause(s), severity, and recommended action.\" },\n        { \"inlineData\": { \"mimeType\": \"={{$json.imageMimeType}}\", \"data\": \"={{$json.base64}}\" } }\n      ]\n    }\n  ]\n}"
+      },
+      "id": "GeminiHTTP",
+      "name": "Gemini HTTP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const gem = items[0].json;\nlet description = '';\ntry { description = gem.candidates[0].content.parts.map(p => p.text).join(' ').trim(); } catch (e) { description = JSON.stringify(gem).slice(0, 2000); }\nconst src = $item(0, 'PrepareGeminiInput').$json;\nreturn [{ json: {\n  email: src.email,\n  aiDescription: description,\n  imageUrl: ''\n}}];"
+      },
+      "id": "PrepareGraphQL",
+      "name": "Prepare GraphQL",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:4000/graphql",
+        "jsonParameters": true,
+        "options": {
+          "bodyContentType": "json"
+        },
+        "sendBody": true,
+        "bodyParametersJson": "{\n  \"query\": \"mutation ($input: AnalysisInput!) { createAnalysis(input: $input) { id aiDescription imageUrl createdAt } }\",\n  \"variables\": {\n    \"input\": {\n      \"email\": \"={{$json.email}}\",\n      \"imageUrl\": \"={{$json.imageUrl}}\",\n      \"aiDescription\": \"={{$json.aiDescription}}\"\n    }\n  }\n}"
+      },
+      "id": "GraphQLSave",
+      "name": "GraphQL Save",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1460, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "let id = '';\ntry { id = items[0].json.data.createAnalysis.id; } catch (e) {}\nconst desc = $item(0, 'PrepareGraphQL').$json.aiDescription;\nreturn [{ json: { status: 'success', id, description: desc } }];"
+      },
+      "id": "RespondJSON",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [1700, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Binary to Base64", "type": "main", "index": 0 }]] },
+    "Binary to Base64": { "main": [[{ "node": "Prepare Gemini Input", "type": "main", "index": 0 }]] },
+    "Prepare Gemini Input": { "main": [[{ "node": "Gemini HTTP", "type": "main", "index": 0 }]] },
+    "Gemini HTTP": { "main": [[{ "node": "Prepare GraphQL", "type": "main", "index": 0 }]] },
+    "Prepare GraphQL": { "main": [[{ "node": "GraphQL Save", "type": "main", "index": 0 }]] },
+    "GraphQL Save": { "main": [[{ "node": "Respond JSON", "type": "main", "index": 0 }]] }
+  }
+}

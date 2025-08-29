@@ -28,7 +28,6 @@ const resolvers = {
       try {
         const analyses = await Analysis.find({
           $or: [
-            { name: { $regex: query, $options: 'i' } },
             { email: { $regex: query, $options: 'i' } },
             { aiDescription: { $regex: query, $options: 'i' } }
           ]
@@ -43,7 +42,9 @@ const resolvers = {
   Mutation: {
     createAnalysis: async (_, { input }) => {
       try {
-        const analysis = new Analysis(input);
+        // Only accept expected fields
+        const { email, imageUrl, aiDescription } = input;
+        const analysis = new Analysis({ email, imageUrl, aiDescription });
         await analysis.save();
         return analysis;
       } catch (error) {

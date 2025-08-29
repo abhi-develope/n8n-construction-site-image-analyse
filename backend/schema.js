@@ -4,18 +4,14 @@ import { gql } from 'apollo-server-express';
 const typeDefs = gql`
   type Analysis {
     id: ID!
-    name: String!
     email: String!
-    phone: String!
     imageUrl: String
     aiDescription: String!
     createdAt: String!
   }
 
   input AnalysisInput {
-    name: String!
     email: String!
-    phone: String!
     imageUrl: String
     aiDescription: String!
   }
